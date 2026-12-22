@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -20,6 +21,10 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from app.config import get_settings
 
 COLLECTION_NAME = "rag_chunks"
+
+# lru_cache lets two threads build the same value at once, and Chroma fails if two clients
+# open a new directory together, as a first upload and a first search can.
+_open_lock = Lock()
 
 
 @lru_cache(maxsize=1)
@@ -32,9 +37,14 @@ def get_embeddings() -> HuggingFaceEmbeddings:
     )
 
 
-@lru_cache(maxsize=1)
 def get_vectorstore() -> Chroma:
     """Return the persisted Chroma collection, creating the directory if needed."""
+    with _open_lock:
+        return _open_vectorstore()
+
+
+@lru_cache(maxsize=1)
+def _open_vectorstore() -> Chroma:
     settings = get_settings()
     persist_dir = Path(settings.chroma_persist_dir)
     persist_dir.mkdir(parents=True, exist_ok=True)
@@ -50,4 +60,4 @@ def get_vectorstore() -> Chroma:
 def reset_vectorstore_cache() -> None:
     """Drop cached embedding model + Chroma handle. Tests call this after overriding env."""
     get_embeddings.cache_clear()
-    get_vectorstore.cache_clear()
+    _open_vectorstore.cache_clear()

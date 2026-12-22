@@ -152,6 +152,7 @@ docker compose up --build
 
 # Eval
 curl http://localhost:8000/evaluate | jq
+python -m eval.benchmark   # retrieval quality, no API key
 ```
 
 Always run tests after changes. Never commit `.env` or `data/uploads/`.

@@ -1,0 +1,32 @@
+{
+  "dataset": "BEIR SciFact (test)",
+  "documents": 5183,
+  "queries": 300,
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+  "rerank_candidates": 20,
+  "machine": "Darwin arm64, CPU only",
+  "results": {
+    "dense": {
+      "ndcg@10": 0.6451,
+      "recall@10": 0.7833,
+      "mrr@10": 0.6047,
+      "latency_p50_ms": 3.4,
+      "latency_p95_ms": 4.0
+    },
+    "hybrid": {
+      "ndcg@10": 0.6872,
+      "recall@10": 0.836,
+      "mrr@10": 0.6436,
+      "latency_p50_ms": 7.5,
+      "latency_p95_ms": 11.1
+    },
+    "rerank": {
+      "ndcg@10": 0.6965,
+      "recall@10": 0.8306,
+      "mrr@10": 0.6631,
+      "latency_p50_ms": 300.6,
+      "latency_p95_ms": 311.7
+    }
+  }
+}

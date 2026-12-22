@@ -1,271 +1,86 @@
-# DocuQuery Platform Deployment Demo
+# DocuQuery
 
-## Overview
+[![CI](https://github.com/sasidharappalla/rag-qa-system/actions/workflows/ci.yml/badge.svg)](https://github.com/sasidharappalla/rag-qa-system/actions/workflows/ci.yml)
 
-DocuQuery is a FastAPI RAG-style document service with a focused platform deployment layer.
-The application retains its PDF ingestion, Chroma retrieval, OpenAI/Anthropic provider support,
-evaluation suite, Prometheus metrics, and structured logging. This repository adds:
+Ask questions about your PDFs and get answers with the exact passages they came from. Search quality is measured on a public benchmark, not assumed.
 
-- A non-root Docker image that runs without a paid LLM key in demo mode
-- Terraform for an Azure resource group and AKS cluster
-- A Helm chart for Kubernetes deployment
-- GitLab CI jobs for linting, testing, image build, Terraform validation, Helm validation, and manual deployment
-- Kubernetes probes, resource controls, environment-based configuration, and Prometheus scrape annotations
+- **Hybrid search.** Vector search finds paraphrases, and BM25 finds exact names, codes, and numbers. Merging them ranked results 6.5% better than vector search alone.
+- **Grounded answers.** The model may answer only from the retrieved passages, and must say so when they don't contain the answer.
+- **Any provider.** Claude and OpenAI are interchangeable. A built-in mock runs everything without an API key.
+- **Ready to deploy.** Docker, a Helm chart, and Terraform for Azure Kubernetes, with health probes, Prometheus metrics, and JSON logs.
 
-The default platform image uses SQLite, local Chroma storage, and a deterministic mock provider.
-Real providers and PostgreSQL remain available through the existing application configuration and
-Docker Compose stack.
+## Search quality
 
-## Architecture
+Measured on [BEIR SciFact](https://github.com/beir-cellar/beir): 300 scientific claims searched against 5,183 abstracts, through the app's own retrieval code.
 
-```text
-Developer Push
-     |
-     v
-GitLab CI Pipeline
-     |
-     |-- Python tests
-     |-- Docker image build
-     |-- Terraform validate
-     |-- Helm lint/template
-     |
-     v
-Azure AKS Cluster
-     |
-     v
-Helm Release: DocuQuery FastAPI Service
-     |
-     |-- /health
-     |-- /search
-     |-- /ask
-     |
-     v
-Structured Logs + Kubernetes Probes + Prometheus Annotations
+| Mode | nDCG@10 | Recall@10 | MRR@10 | Latency p50 | Latency p95 |
+|---|---|---|---|---|---|
+| Vector search only | 0.645 | 0.783 | 0.605 | 3 ms | 4 ms |
+| **Hybrid (default)** | **0.687** | **0.836** | **0.644** | 8 ms | 11 ms |
+| Hybrid + reranking | 0.697 | 0.831 | 0.663 | 301 ms | 312 ms |
+
+Hybrid search ranks 6.5% better than vector search alone for about 4 ms more. A cross-encoder adds another 1.4%, but takes 40 times as long on a CPU, so it is available and not the default. Set `RETRIEVAL_MODE` to `dense`, `hybrid`, or `rerank` to choose.
+
+These numbers cover finding the right passages, not the quality of the written answers. `GET /evaluate` scores answers for faithfulness with a model as the judge, using a small set of 20 questions, and it needs an API key.
+
+Run `python -m eval.benchmark` to reproduce the table (about 3 minutes on an Apple M5 Pro, no API key). Raw results are in [eval/scifact_results.json](eval/scifact_results.json).
+
+## How it works
+
+```mermaid
+flowchart LR
+    pdf([PDF]) --> chunk[Extract and chunk] --> embed[Embed] --> chroma[(ChromaDB)]
+    question([Question]) --> vector[Vector search]
+    question --> bm25[BM25 keyword search]
+    chroma --> vector
+    chroma --> bm25
+    vector --> fuse[Merge by rank]
+    bm25 --> fuse
+    fuse --> rerank[Rerank, optional]
+    rerank --> llm[Claude or OpenAI] --> answer([Answer with sources])
 ```
 
-The retained RAG workflow is:
+BM25 and vector scores are on different scales, so results are merged by position with reciprocal rank fusion. PostgreSQL stores document status and a log of every query.
 
-```text
-PDF upload -> text extraction -> chunking -> local embeddings -> Chroma
-                                                            |
-Question -> similarity search -> grounded prompt -> LLM provider -> cited answer
-```
+## Run it
 
-## Tech Stack
-
-- FastAPI, Pydantic, Uvicorn
-- LangChain, ChromaDB, sentence-transformers
-- Docker and Docker Compose
-- Terraform and Azure Kubernetes Service
-- Helm and Kubernetes
-- GitLab CI/CD
-- Prometheus-compatible metrics and annotations
-- pytest, Ruff, and structured JSON logging
-
-## API
-
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Kubernetes and container health endpoint |
-| `GET` | `/search?q=...` | Retrieve relevant chunks or demo context |
-| `POST` | `/ask` | Return a grounded answer in the platform-demo response shape |
-| `POST` | `/documents` | Upload and ingest a PDF |
-| `POST` | `/query` | Run the full RAG query flow with cited sources |
-| `GET` | `/evaluate` | Run the RAG evaluation suite |
-| `GET` | `/metrics` | Expose Prometheus metrics |
-| `GET` | `/docs` | OpenAPI documentation |
-
-Demo request:
+You need Python 3.11+.
 
 ```bash
-curl -X POST http://localhost:8000/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question":"What is this document about?"}'
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+export DATABASE_URL="sqlite:///./docuquery.db" LLM_PROVIDER=mock DEPENDENCY_HEALTH_CHECKS=false
+uvicorn app.main:app
 ```
-
-## Project Structure
-
-```text
-.
-├── app/                    FastAPI service, requirements, Dockerfile, smoke tests
-├── data/                   Sample PDFs and runtime upload location
-├── eval/                   RAG evaluation dataset and ignored results
-├── helm/docuquery/         Kubernetes package
-├── infra/                  Terraform AKS configuration
-├── scripts/                Repeatable local validation commands
-├── tests/                  Existing RAG unit and integration tests
-├── .gitlab-ci.yml          GitLab CI/CD pipeline
-├── docker-compose.yml      PostgreSQL plus full RAG service
-└── IMPLEMENTATION.md       Implementation decisions and validation checklist
-```
-
-## Local Development
-
-Python 3.11 is recommended.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install --requirement app/requirements.txt
-pip install ruff==0.8.6
-
-pytest app/tests
-ruff check app tests
+python -m scripts.generate_samples        # makes three sample PDFs
+curl -F "file=@data/sample/sample1_acme_handbook.pdf" localhost:8000/documents
+curl "localhost:8000/search?q=parental+leave"
 ```
 
-Run only the fast platform smoke tests:
+For real answers, copy `.env.example` to `.env`, set `LLM_PROVIDER` and its API key, and call `POST /query`. `docker compose up --build` runs the full stack with PostgreSQL.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /documents` | Upload and index a PDF |
+| `POST /query` | Answer a question, with sources |
+| `GET /search?q=` | Return matching passages only |
+| `GET /evaluate` | Score answers on the evaluation set |
+| `GET /metrics`, `GET /health`, `GET /docs` | Metrics, health check, API reference |
+
+## Tests
 
 ```bash
-cd app
-pytest
+pytest tests app/tests
+ruff check app eval tests
 ```
 
-Run the API without paid provider calls:
+## Limitations
 
-```bash
-export DATABASE_URL="sqlite:///./docuquery.db"
-export LLM_PROVIDER="mock"
-export PLATFORM_DEMO_MODE="true"
-export DEPENDENCY_HEALTH_CHECKS="false"
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+- The BM25 index is held in memory and rebuilt when chunks are added. That suits thousands of passages. A larger collection needs a search engine such as OpenSearch.
+- SciFact is one dataset of scientific text. Results on contracts or manuals may differ.
+- Scanned PDFs without a text layer aren't supported.
 
-For the full PostgreSQL-backed RAG stack:
-
-```bash
-pip install --editable ".[dev]"
-pytest tests
-
-cp .env.example .env
-# Set the selected real provider key in .env.
-docker compose up --build
-```
-
-## Docker
-
-Build and run the standalone platform image:
-
-```bash
-docker build -t docuquery:local ./app
-docker run --rm -p 8000:8000 docuquery:local
-curl http://localhost:8000/health
-```
-
-Expected health response:
-
-```json
-{"status":"ok","service":"docuquery","version":"1.0.0"}
-```
-
-The image runs as UID `10001` and defaults to mock/demo configuration. Override settings with
-environment variables for other platform settings. Use the root Dockerfile and Docker Compose path
-for the full PostgreSQL, Chroma, embeddings, and real-provider dependency set.
-
-## Terraform AKS Provisioning
-
-Basic formatting and validation do not require an Azure deployment:
-
-```bash
-cd infra
-terraform init
-terraform fmt -check
-terraform validate
-```
-
-With Azure credentials available:
-
-```bash
-terraform plan -var-file="terraform.tfvars.example"
-terraform apply -var-file="terraform.tfvars.example"
-```
-
-`terraform apply` creates billable Azure resources. The configuration intentionally omits a remote
-state backend and automatic apply stage; configure remote state before using it beyond a demo.
-Never commit local state, plan files, credentials, or kubeconfig files.
-
-## Helm Deployment
-
-Validate rendering without a cluster:
-
-```bash
-helm lint helm/docuquery
-helm template docuquery helm/docuquery
-```
-
-Deploy after the image is available to the cluster:
-
-```bash
-helm upgrade --install docuquery helm/docuquery \
-  --namespace docuquery \
-  --create-namespace \
-  --set image.repository="<registry>/docuquery" \
-  --set image.tag="<tag>"
-```
-
-Ingress and HPA are present but disabled by default. The chart configures two replicas, readiness
-and liveness probes on `/health`, resource requests and limits, a dedicated service account,
-ConfigMap-based environment variables, and Prometheus annotations for `/metrics`.
-
-## GitLab CI/CD
-
-The pipeline uses these stages:
-
-1. `lint`: Ruff checks the Python application and tests.
-2. `test`: pytest runs the retained RAG suite and platform smoke tests.
-3. `build`: Docker builds a commit-SHA-tagged image and pushes only when registry variables exist.
-4. `terraform`: Terraform formatting, initialization, and static validation run without apply.
-5. `helm`: Helm linting and template rendering validate the Kubernetes package.
-6. `deploy`: A manual job on the default branch logs into Azure, obtains AKS credentials, and runs
-   `helm upgrade --install`.
-
-Configure protected, masked GitLab CI variables:
-
-```text
-AZURE_CLIENT_ID
-AZURE_CLIENT_SECRET
-AZURE_TENANT_ID
-AZURE_RESOURCE_GROUP
-AKS_CLUSTER_NAME
-CI_REGISTRY_USER
-CI_REGISTRY_PASSWORD
-CI_REGISTRY
-CI_REGISTRY_IMAGE
-```
-
-The pipeline does not run `terraform apply` and does not deploy automatically from feature branches.
-
-## Observability
-
-- JSON access logs include `service`, `endpoint`, `status`, request ID, status code, and latency.
-- `/health` supports lightweight probe mode or optional PostgreSQL and Chroma dependency checks.
-- `/metrics` exposes Prometheus counters and latency histograms.
-- Helm pod annotations advertise the `/metrics` endpoint to annotation-based Prometheus discovery.
-- Kubernetes readiness and liveness probes call `/health`.
-
-## Security Notes
-
-- No secrets, `.env` files, Azure credentials, Terraform state, plans, or kubeconfigs are committed.
-- Application settings and deployment credentials are supplied through environment variables.
-- The standalone container runs as a non-root user.
-- Kubernetes disables service-account token mounting and drops Linux capabilities.
-- CPU and memory requests and limits are set in Helm values.
-- The AKS deployment remains manual and default-branch-only.
-
-## Helper Scripts
-
-```bash
-./scripts/local_test.sh
-./scripts/docker_build.sh
-./scripts/terraform_validate.sh
-./scripts/helm_lint.sh
-```
-
-## Screenshots to Add
-
-- GitLab pipeline passing
-- `terraform validate`
-- `terraform plan`
-- `helm lint`
-- `kubectl get pods`
-- `curl /health`
-- Azure AKS resource view
+See [docs/deployment.md](docs/deployment.md) for Docker, Kubernetes, and Terraform, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for deployment decisions.

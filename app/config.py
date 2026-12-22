@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+RetrievalMode = Literal["dense", "hybrid", "rerank"]
+
 
 class Settings(BaseSettings):
     """All runtime configuration. Keep names stable — they're referenced from docker-compose.yml."""
@@ -44,6 +46,9 @@ class Settings(BaseSettings):
 
     # ---- Retrieval defaults ----
     default_top_k: int = 4
+    retrieval_mode: RetrievalMode = "hybrid"
+    rerank_candidates: int = 20  # hybrid results passed to the reranker
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
     # ---- Ops ----
     service_name: str = "docuquery"
