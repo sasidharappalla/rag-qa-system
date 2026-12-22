@@ -2,8 +2,7 @@
 latency (p50/p95/p99).
 
 LLM-as-judge is the industry norm but has known biases — self-preference, position
-bias, score drift. We document these in README; an honest portfolio project says so
-rather than pretending the number is ground truth.
+bias, score drift. Treat the score as a signal, not as ground truth.
 """
 
 from __future__ import annotations
@@ -64,8 +63,8 @@ def score_retrieval_precision(
     """Return (precision@k, list of keywords that appeared in any retrieved chunk).
 
     Precision here is "fraction of retrieved chunks that contain at least one expected
-    keyword". It's a crude metric but deterministic and transparent — an interviewer can
-    read the code and know exactly what it measures.
+    keyword". It's a crude metric but deterministic and transparent, so it is easy to see
+    exactly what it measures.
     """
     if not chunks:
         return 0.0, []

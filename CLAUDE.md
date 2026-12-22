@@ -6,7 +6,7 @@
 
 Build a production-style Retrieval-Augmented Generation (RAG) system that ingests PDF documents, chunks and embeds them, stores embeddings in a vector database, and serves a FastAPI endpoint that answers questions by retrieving relevant context and generating answers with an LLM. Include evaluation metrics so the system's quality can be measured, not just demoed.
 
-The goal is a portfolio project credible enough to discuss in an AI/ML Engineer interview. Build it so that every technology claimed on the resume — LangChain, vector databases, embeddings, RAG, FastAPI inference serving, prompt engineering, evaluation — is genuinely represented in the codebase.
+The goal is a small, readable RAG service in which each layer (ingestion, embeddings, vector search, generation, evaluation, and serving) can be run and tested on its own.
 
 ## Success Criteria
 
@@ -17,7 +17,7 @@ The project is "done" when:
 3. An evaluation script runs against a small held-out Q&A dataset and reports three metrics: faithfulness (did the answer stay grounded in context?), relevance (did retrieval pull the right chunks?), and latency (p50, p95).
 4. The whole stack runs locally with `docker compose up` and has a working README.
 5. There are at least 5 integration tests covering the happy path and key failure modes.
-6. The code is clean enough that a technical interviewer could read it and say "yes, this person built this."
+6. The code is clean enough that a new reader can follow it without a walkthrough.
 
 ## Tech Stack
 
@@ -36,7 +36,9 @@ Lock these in. Don't substitute without a reason.
 - **Docker + docker-compose** — local orchestration
 - **Pydantic v2** — request/response validation
 
-Do NOT add: LlamaIndex (pick LangChain, don't use both), Pinecone (keep it local with Chroma), Redis (unnecessary at this scale), Kubernetes (this is a portfolio project, not production infra).
+Do NOT add: LlamaIndex (pick LangChain, don't use both), Pinecone (keep it local with Chroma), Redis (unnecessary at this scale).
+
+The AKS deployment layer lives in `infra/` (Terraform) and `helm/`, separate from the application code.
 
 ## Architecture
 
@@ -116,7 +118,7 @@ Build in order. Commit at end of each phase.
 
 ## Key Design Decisions
 
-- **Local embeddings (`all-MiniLM-L6-v2`)** — portfolio must run without a paid key.
+- **Local embeddings (`all-MiniLM-L6-v2`)** — the project must run without a paid key.
 - **Chroma** — local-first, same query interface as hosted alternatives.
 - **LangChain for orchestration, raw SDK for LLM calls** — LangChain chain abstractions are leaky; raw calls are easier to debug.
 - **LLM-as-judge for faithfulness** — industry standard but biased (self-preference, position, drift). Document the caveat.

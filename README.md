@@ -269,9 +269,3 @@ The pipeline does not run `terraform apply` and does not deploy automatically fr
 - `kubectl get pods`
 - `curl /health`
 - Azure AKS resource view
-
-## Resume Bullets
-
-- Built a platform deployment demo for DocuQuery by containerizing a FastAPI RAG-style service with Docker, provisioning Azure AKS infrastructure using Terraform, packaging Kubernetes manifests with Helm, and implementing GitLab CI stages for testing, image builds, Terraform validation, Helm linting, and manual deployment.
-
-- Added Kubernetes readiness/liveness probes, structured JSON logs, Prometheus scrape annotations, environment-based configuration, and deployment documentation to support repeatable, observable, and auditable cloud deployments.
